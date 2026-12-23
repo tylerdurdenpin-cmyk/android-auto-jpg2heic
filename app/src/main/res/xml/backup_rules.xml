@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Бэкапим настройки (DataStore) и журнал; базу processed_files НЕ бэкапим:
+  mediaStoreId привязаны к конкретному устройству, при восстановлении
+  сканер пропустил бы файлы, которых на новом устройстве нет.
+  Статистику (compression_stats) тоже пропускаем — она локальная.
+-->
+<full-backup-content>
+    <!-- Включаем всё, потом исключаем БД -->
+    <include domain="database" path="." />
+    <include domain="file" path="." />
+    <include domain="sharedpref" path="." />
+    <exclude domain="database" path="photocompressor.db" />
+</full-backup-content>

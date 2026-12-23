@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Сжатие фото</string>
+    <string name="channel_compression_name">Сжатие фото</string>
+    <string name="channel_compression_desc">Прогресс фонового сжатия JPEG в HEIC</string>
+</resources>

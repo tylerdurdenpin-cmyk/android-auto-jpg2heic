@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Светлая тема (тёмная — в values-night/themes.xml). Framework-темы:
+     material-.XML-тем нет в зависимостях, appcompat тоже не подключаем. -->
+<resources>
+    <style name="Theme.PhotoCompressor" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Тёмная тема Activity (иначе белая вспышка splash в dark mode;
+     Compose-тема уже dynamic через isSystemInDarkTheme). -->
+<resources>
+    <style name="Theme.PhotoCompressor" parent="android:Theme.Material.NoActionBar" />
+</resources>
