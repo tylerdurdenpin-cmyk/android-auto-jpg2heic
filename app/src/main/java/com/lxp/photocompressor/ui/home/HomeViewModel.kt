@@ -128,16 +128,16 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setDelaySeconds(value) }
     }
 
-    fun setSkipAgeHours(value: Int) {
-        viewModelScope.launch { settingsRepository.setSkipAgeHours(value) }
-    }
-
     fun setSkipScreenshots(value: Boolean) {
         viewModelScope.launch { settingsRepository.setSkipScreenshots(value) }
     }
 
     fun setSkipUltraHdr(value: Boolean) {
         viewModelScope.launch { settingsRepository.setSkipUltraHdr(value) }
+    }
+
+    fun setKeepOriginals(value: Boolean) {
+        viewModelScope.launch { settingsRepository.setKeepOriginals(value) }
     }
 
     /** Ручной запуск сжатия (с подтверждением из UI). Работает даже при выключенном тумблере. */

@@ -68,6 +68,8 @@ class CompressionWorker @AssistedInject constructor(
         const val KEY_LIMIT = "limit"
         const val KEY_MANUAL = "manual" // ручной запуск: обходит проверку settings.enabled
         const val KEY_INCLUDE_FRESH = "include_fresh" // триггерный режим: не фильтровать по возрасту
+        // Share-режим: конкретные URI (из ACTION_SEND / SEND_MULTIPLE из галереи)
+        const val KEY_SHARED_URIS = "shared_uris"
 
         /**
          * Периодический воркер — раз в сутки (fallback для «старых» фото).
@@ -199,6 +201,7 @@ class CompressionWorker @AssistedInject constructor(
         val dryRun = inputData.getBoolean(KEY_DRY_RUN, false)
         val limit = inputData.getInt(KEY_LIMIT, 500)
         val includeFresh = inputData.getBoolean(KEY_INCLUDE_FRESH, false)
+        val sharedUris = inputData.getStringArray(KEY_SHARED_URIS)
         // Имя текущего уникального воркера = текущее поколение триггера;
         // в inputData записано имя СЛЕДУЮЩЕГО (ping-pong A→B→A).
         val nextTrigger = inputData.getString(KEY_NEXT_TRIGGER)
@@ -208,7 +211,12 @@ class CompressionWorker @AssistedInject constructor(
         // REPLACE на имя СЛЕДУЮЩЕГО поколения не убивает текущий прогон.
         try {
             return withContext(Dispatchers.IO) {
-                doWorkInternal(settings, manual, dryRun, limit, includeFresh)
+                if (!sharedUris.isNullOrEmpty()) {
+                    // Share-режим: сжать ТОЛЬКО переданные URI (из галереи)
+                    doShareWork(settings, sharedUris, dryRun)
+                } else {
+                    doWorkInternal(settings, manual, dryRun, limit, includeFresh)
+                }
             }
         } finally {
             if (includeFresh) {
@@ -306,6 +314,24 @@ class CompressionWorker @AssistedInject constructor(
                                     detail = "HEIC не прошёл валидацию, оригинал сохранён",
                                 ),
                             )
+                        } else if (settings.keepOriginals) {
+                            // Режим «сохранять оригиналы»: HEIC добавляется рядом,
+                            // исходный JPEG НЕ удаляется.
+                            processed++
+                            savedBytes += result.savedBytes
+                            processedDao.insert(
+                                ProcessedFile(
+                                    mediaStoreId = candidate.id,
+                                    uriPath = candidate.uri.toString(),
+                                ),
+                            )
+                            logDao.insert(
+                                LogEntry(
+                                    fileName = candidate.fileName,
+                                    status = "Compressed (original kept)",
+                                    detail = "${formatSize(candidate.size)} -> ${formatSize(result.heicSize)}",
+                                ),
+                            )
                         } else {
                             // Удаляем исходный JPEG
                             val deleted = deleteSourceJpeg(candidate.uri)
@@ -393,6 +419,155 @@ class CompressionWorker @AssistedInject constructor(
         // REPLACE (не KEEP): пока текущий прогон ещё RUNNING, KEEP не поставил
         // бы новый триггер; REPLACE корректно заменяет и RUNNING, и SUCCEEDED.
         return Result.success()
+    }
+
+    /**
+     * Share-режим: сжать ТОЛЬКО переданные URI (ACTION_SEND / SEND_MULTIPLE
+     * из галереи). Не зависит от settings.enabled — пользователь явно выбрал
+     * файлы. Метаданные и имя наследуются от исходника (как в основном цикле).
+     */
+    private suspend fun doShareWork(
+        settings: com.lxp.photocompressor.data.prefs.AppSettings,
+        uris: Array<String>,
+        dryRun: Boolean,
+    ): Result {
+        android.util.Log.i("CompressionWorker", "shareWork: ${uris.size} uris, dryRun=$dryRun")
+        var processed = 0
+        var savedBytes = 0L
+
+        uris.forEachIndexed { index, uriString ->
+            if (isStopped) return@forEachIndexed
+            val uri = runCatching { android.net.Uri.parse(uriString) }.getOrNull() ?: return@forEachIndexed
+            val meta = queryShareMeta(uri) ?: run {
+                logDao.insert(LogEntry(fileName = uriString, status = "Error", detail = "URI не найден в MediaStore"))
+                return@forEachIndexed
+            }
+            android.util.Log.i("CompressionWorker", "share #$index: ${meta.fileName}")
+
+            val result = converter.convert(
+                uri = uri,
+                fileName = meta.fileName,
+                fileSize = meta.size,
+                settings = settings,
+                dryRun = dryRun,
+                relativePath = meta.relativePath,
+                dateTaken = meta.dateTaken,
+                mimeType = meta.mimeType,
+            )
+
+            when (result) {
+                is ConversionResult.Success -> {
+                    if (dryRun) {
+                        logDao.insert(
+                            LogEntry(
+                                fileName = meta.fileName,
+                                status = "Compressed (dry run)",
+                                detail = "${formatSize(meta.size)} -> ${formatSize(result.heicSize)} (оценка)",
+                            ),
+                        )
+                    } else {
+                        val heicValid = validateHeic(result.heicUri)
+                        if (!heicValid) {
+                            logDao.insert(
+                                LogEntry(fileName = meta.fileName, status = "Error", detail = "HEIC не прошёл валидацию, оригинал сохранён"),
+                            )
+                        } else if (settings.keepOriginals) {
+                            processed++
+                            savedBytes += result.savedBytes
+                            processedDao.insert(
+                                ProcessedFile(mediaStoreId = meta.id, uriPath = uri.toString()),
+                            )
+                            logDao.insert(
+                                LogEntry(
+                                    fileName = meta.fileName,
+                                    status = "Compressed (original kept)",
+                                    detail = "${formatSize(meta.size)} -> ${formatSize(result.heicSize)}",
+                                ),
+                            )
+                        } else {
+                            val deleted = deleteSourceJpeg(uri)
+                            if (deleted) {
+                                processed++
+                                savedBytes += result.savedBytes
+                                processedDao.insert(
+                                    ProcessedFile(mediaStoreId = meta.id, uriPath = uri.toString()),
+                                )
+                                logDao.insert(
+                                    LogEntry(
+                                        fileName = meta.fileName,
+                                        status = "Compressed",
+                                        detail = "${formatSize(meta.size)} -> ${formatSize(result.heicSize)}",
+                                    ),
+                                )
+                            } else {
+                                runCatching { applicationContext.contentResolver.delete(result.heicUri, null, null) }
+                                logDao.insert(
+                                    LogEntry(
+                                        fileName = meta.fileName,
+                                        status = "Skipped: no delete permission",
+                                        detail = "HEIC откатан (нужен полный доступ к файлам)",
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+                is ConversionResult.Skipped -> {
+                    logDao.insert(LogEntry(fileName = meta.fileName, status = result.reason, detail = ""))
+                }
+                is ConversionResult.Error -> {
+                    logDao.insert(LogEntry(fileName = meta.fileName, status = "Error", detail = result.message))
+                }
+            }
+        }
+
+        android.util.Log.i("CompressionWorker", "shareWork done: processed=$processed savedBytes=$savedBytes")
+        if (!dryRun && processed > 0) {
+            statDao.add(processed.toLong(), savedBytes)
+        }
+        return Result.success()
+    }
+
+    /** Метаданные одного URI из MediaStore (для share-режима). */
+    private data class ShareMeta(
+        val id: Long,
+        val fileName: String,
+        val size: Long,
+        val relativePath: String,
+        val dateTaken: Long,
+        val mimeType: String,
+    )
+
+    private fun queryShareMeta(uri: android.net.Uri): ShareMeta? = try {
+        val projection = arrayOf(
+            android.provider.MediaStore.Images.Media._ID,
+            android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+            android.provider.MediaStore.Images.Media.SIZE,
+            android.provider.MediaStore.Images.Media.DATE_TAKEN,
+            android.provider.MediaStore.Images.Media.DATE_MODIFIED,
+            android.provider.MediaStore.Images.Media.DATE_ADDED,
+            android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+            android.provider.MediaStore.Images.Media.MIME_TYPE,
+        )
+        applicationContext.contentResolver.query(uri, projection, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return null
+            var dateTaken = c.getLong(c.getColumnIndexOrThrow(android.provider.MediaStore.Images.Media.DATE_TAKEN))
+            if (dateTaken <= 0) {
+                val modifiedSec = c.getLong(c.getColumnIndexOrThrow(android.provider.MediaStore.Images.Media.DATE_MODIFIED))
+                val addedSec = c.getLong(c.getColumnIndexOrThrow(android.provider.MediaStore.Images.Media.DATE_ADDED))
+                dateTaken = if (modifiedSec > 0) modifiedSec * 1000L else addedSec * 1000L
+            }
+            ShareMeta(
+                id = c.getLong(0),
+                fileName = c.getString(1) ?: "unknown",
+                size = c.getLong(2),
+                relativePath = c.getString(6) ?: "DCIM/Camera/",
+                dateTaken = dateTaken,
+                mimeType = c.getString(7) ?: "image/jpeg",
+            )
+        }
+    } catch (_: Exception) {
+        null
     }
 
     /**

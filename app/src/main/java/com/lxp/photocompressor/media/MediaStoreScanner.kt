@@ -56,20 +56,18 @@ class MediaStoreScanner @Inject constructor(
     /**
      * Поток кандидатов на сжатие. Фильтры применяются на лету.
      * @param limit максимум файлов за один проход (защита от перегрузки).
-     * @param includeFresh если true — НЕ фильтровать по возрасту (для триггерного
-     *   режима "сразу после съёмки": свежее фото и есть цель сжатия).
+     * @param includeFresh если true — НЕ фильтровать по дате добавления
+     *   (для триггерного режима "сразу после съёмки").
      */
     fun scanCandidates(
         settings: AppSettings,
         limit: Int = 500,
         includeFresh: Boolean = false,
     ): Flow<PhotoCandidate> = flow {
-        val now = System.currentTimeMillis()
-        val minAgeMs = settings.skipAgeHours.toLong() * 3600_000L
-        // includeFresh=true → cutoff = Long.MAX_VALUE: фильтр возраста полностью
-        // отключён (dateTaken > cutoff никогда не истина). НЕ 0L — иначе
-        // dateTaken > 0 истина для всех фото после 1970 и цикл отбросит ВСЕ.
-        val cutoff = if (includeFresh) Long.MAX_VALUE else now - minAgeMs
+        // includeFresh=true → cutoff = Long.MAX_VALUE: фильтр по дате добавления
+        // полностью отключён. НЕ 0L — иначе dateTaken > 0 истина для всех фото
+        // после 1970 и цикл отбросит ВСЕ.
+        val cutoff = if (includeFresh) Long.MAX_VALUE else System.currentTimeMillis()
 
         // Один запрос всех обработанных ID вместо N+1 (isProcessed на каждый кандидат)
         val processedIds = processedDao.allProcessedIds().toHashSet()

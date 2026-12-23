@@ -141,28 +141,35 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
             }
         }
 
-        // Задержка перед сжатием (в СЕКУНДАХ, пауза один раз перед батчем)
+        // Задержка перед сжатием (ползунок с фикс. вариантами 0/5/10/30 сек)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text("Задержка перед сжатием", style = MaterialTheme.typography.titleMedium)
+                val delayOptions = listOf(0 to "0 сек", 5 to "5 сек", 10 to "10 сек", 30 to "30 сек")
+                val currentDelay = settings?.delaySeconds ?: 0
+                Text(
+                    "Задержка перед сжатием: ${delayOptions.firstOrNull { it.first == currentDelay }?.second ?: "$currentDelay сек"}",
+                    style = MaterialTheme.typography.titleMedium,
+                )
                 Text(
                     "Пауза перед началом батча (не на каждый файл!)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(8.dp))
-                val delayOptions = listOf(0 to "0 сек", 5 to "5 сек", 10 to "10 сек", 30 to "30 сек")
-                delayOptions.forEach { (seconds, label) ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Switch(
-                            checked = (settings?.delaySeconds ?: 0) == seconds,
-                            onCheckedChange = { if (it) viewModel.setDelaySeconds(seconds) },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(label)
+                Slider(
+                    value = delayOptions.indexOfFirst { it.first == currentDelay }.coerceAtLeast(0).toFloat(),
+                    onValueChange = { index ->
+                        val seconds = delayOptions[index.toInt().coerceIn(delayOptions.indices)].first
+                        viewModel.setDelaySeconds(seconds)
+                    },
+                    valueRange = 0f..(delayOptions.size - 1).toFloat(),
+                    steps = delayOptions.size - 2,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    delayOptions.forEach { (_, label) ->
+                        Text(label, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -211,47 +218,51 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
 
         // Сжимать сразу после съёмки
         Card(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Сжимать сразу после съёмки", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Системный триггер (JobScheduler): OS сама разбудит сжатие при появлении нового фото. Батарею не жрёт, работает даже когда приложение закрыто.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Сжимать сразу после съёмки", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Системный триггер (JobScheduler): OS сама разбудит сжатие при появлении нового фото. Батарею не жрёт, работает даже когда приложение закрыто.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings?.compressImmediately ?: false,
+                        onCheckedChange = { viewModel.setCompressImmediately(it) },
                     )
                 }
-                Switch(
-                    checked = settings?.compressImmediately ?: false,
-                    onCheckedChange = { viewModel.setCompressImmediately(it) },
-                )
+                if (settings?.compressImmediately == true) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Сохранять оригиналы", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "HEIC добавляется рядом с JPEG, оригиналы не удаляются. Полезно для отпускных/важных фото.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = settings?.keepOriginals ?: false,
+                            onCheckedChange = { viewModel.setKeepOriginals(it) },
+                        )
+                    }
+                }
             }
         }
 
-        // Возраст файлов (часы)
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Не трогать файлы моложе: ${settings?.skipAgeHours ?: 24} ч", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Действует только на фоновый режим (раз в сутки). " +
-                        "Триггерный режим «сразу после съёмки» сжимает свежие фото всегда, " +
-                        "не дожидаясь этого порога.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = (settings?.skipAgeHours ?: 24).toFloat(),
-                    onValueChange = { viewModel.setSkipAgeHours(it.toInt()) },
-                    valueRange = 0f..72f,
-                    steps = 71,
-                )
-            }
-        }
+        // Возраст файлов (часы) — удалён по решению пользователя:
+        // триггерный режим сжимает свежие фото всегда, фоновому порогу доверия нет.
 
         HorizontalDivider()
 
