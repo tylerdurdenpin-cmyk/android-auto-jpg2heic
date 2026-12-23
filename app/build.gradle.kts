@@ -24,16 +24,17 @@ android {
 
     signingConfigs {
         create("release") {
-            // Для локальной сборки: сгенерируй keystore и укажи его через
-            // переменные окружения (keystore НЕ хранится в репозитории):
+            // Keystore НЕ хранится в репозитории. Если не заданы переменные
+            // окружения, используется локальный app/release.keystore (в .gitignore).
             //   export RELEASE_STORE_FILE=/path/to/keystore.jks
             //   export RELEASE_STORE_PASSWORD=...
             //   export RELEASE_KEY_ALIAS=...
             //   export RELEASE_KEY_PASSWORD=...
-            storeFile = System.getenv("RELEASE_STORE_FILE")?.let { file(it) }
-            storePassword = System.getenv("RELEASE_STORE_PASSWORD")
-            keyAlias = System.getenv("RELEASE_KEY_ALIAS")
-            keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            val localKeystore = file("release.keystore")
+            storeFile = System.getenv("RELEASE_STORE_FILE")?.let { file(it) } ?: localKeystore.takeIf { it.exists() }
+            storePassword = System.getenv("RELEASE_STORE_PASSWORD") ?: "photocompressor"
+            keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: "photocompressor"
+            keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: "photocompressor"
         }
     }
 

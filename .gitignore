@@ -15,4 +15,5 @@ local.properties
 # Прочее
 code_dump.txt
 dump_code.sh
-*.logapp/release.keystore
+*.log
+app/release.keystore
