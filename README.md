@@ -1,5 +1,7 @@
 # PhotoCompressor — умное сжатие JPEG → HEIC
 
+> ⚡ **Оптимизировано под vivo X300 FE** (Snapdragon 8 Gen 5, Android 17, OriginOS 7). На этом устройстве всё проверено вживую: триггер после съёмки, удаление оригиналов, фоновый режим. На других Android-устройствах может потребоваться дополнительная настройка (см. раздел «Настройка Vivo / OriginOS» и грабли 11–22).
+
 Нативное Android-приложение (Kotlin, Jetpack Compose, Material 3, minSdk 35, targetSdk 36) для автоматического сжатия фотографий из `DCIM/Camera` из JPEG в HEIC с **полной побайтовой сохранностью EXIF/XMP-метаданных**.
 
 Целевое устройство: **vivo X300 FE** (Snapdragon 8 Gen 5, Android 17, OriginOS 7).
