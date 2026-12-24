@@ -513,9 +513,11 @@ class CompressionWorker @AssistedInject constructor(
                     }
                 }
                 is ConversionResult.Skipped -> {
+                    android.util.Log.i("CompressionWorker", "share skip: ${meta.fileName}: ${result.reason}")
                     logDao.insert(LogEntry(fileName = meta.fileName, status = result.reason, detail = ""))
                 }
                 is ConversionResult.Error -> {
+                    android.util.Log.e("CompressionWorker", "share error: ${meta.fileName}: ${result.message}")
                     logDao.insert(LogEntry(fileName = meta.fileName, status = "Error", detail = result.message))
                 }
             }
