@@ -34,11 +34,10 @@ class BootCompletedReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 val settings = settingsRepository.settings.first()
-                if (settings.enabled && settings.autoStartOnBoot) {
-                    CompressionWorker.enqueuePeriodic(context)
-                    if (settings.compressImmediately) {
-                        CompressionWorker.enqueueTrigger(context)
-                    }
+                // Периодического (деструктивного) режима больше нет —
+                // восстанавливаем только триггер «сразу после съёмки».
+                if (settings.compressImmediately) {
+                    CompressionWorker.enqueueTrigger(context)
                 }
             } finally {
                 pendingResult.finish()

@@ -14,8 +14,8 @@ android {
         applicationId = "com.lxp.photocompressor"
         minSdk = 35
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 4
+        versionName = "1.3"
 
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")

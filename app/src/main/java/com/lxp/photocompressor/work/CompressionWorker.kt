@@ -7,14 +7,13 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.Data
-import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.lxp.photocompressor.PhotoCompressorApp
+import com.lxp.photocompressor.ShareReceiverActivity
 import com.lxp.photocompressor.R
 import com.lxp.photocompressor.data.db.CompressionStatDao
 import com.lxp.photocompressor.data.db.LogEntry
@@ -58,7 +57,6 @@ class CompressionWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
-        const val WORK_NAME = "photo_compression_periodic"
         // Ping-pong имена: воркер перепланирует триггер с ДРУГИМ именем.
         // REPLACE на СВОЁМО имя убивал текущий RUNNING-прогон ("was cancelled").
         private const val WORK_NAME_TRIGGER_A = "photo_compression_trigger_a"
@@ -66,39 +64,10 @@ class CompressionWorker @AssistedInject constructor(
         const val KEY_NEXT_TRIGGER = "next_trigger"
         const val KEY_DRY_RUN = "dry_run"
         const val KEY_LIMIT = "limit"
-        const val KEY_MANUAL = "manual" // ручной запуск: обходит проверку settings.enabled
+        const val KEY_MANUAL = "manual" // ручной запуск (кнопка «Сжать сейчас»)
         const val KEY_INCLUDE_FRESH = "include_fresh" // триггерный режим: не фильтровать по возрасту
         // Share-режим: конкретные URI (из ACTION_SEND / SEND_MULTIPLE из галереи)
         const val KEY_SHARED_URIS = "shared_uris"
-
-        /**
-         * Периодический воркер — раз в сутки (fallback для «старых» фото).
-         * Триггер сюда НЕ добавляем: периодический JobScheduler-джоб с
-         * content-триггером на OriginOS может не срабатывать (WorkManager
-         * ставит setMinimumLatency + setPersisted(false), и триггер теряется).
-         */
-        fun enqueuePeriodic(context: Context) {
-            val request = PeriodicWorkRequestBuilder<CompressionWorker>(1, TimeUnit.DAYS)
-                .setConstraints(
-                    Constraints.Builder()
-                        .setRequiresBatteryNotLow(true)
-                        .build(),
-                )
-                .setInputData(
-                    Data.Builder()
-                        .putBoolean(KEY_DRY_RUN, false)
-                        .putInt(KEY_LIMIT, 500)
-                        .putBoolean(KEY_MANUAL, false)
-                        .build(),
-                )
-                .build()
-
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                WORK_NAME,
-                ExistingPeriodicWorkPolicy.UPDATE,
-                request,
-            )
-        }
 
         /**
          * ТРИГГЕРНЫЙ воркер — отдельный OneTimeWork с системным триггером
@@ -185,10 +154,6 @@ class CompressionWorker @AssistedInject constructor(
         fun enqueueTrigger(context: Context) =
             enqueueTriggerNamed(context, WORK_NAME_TRIGGER_A)
 
-        fun cancelPeriodic(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
-        }
-
         fun cancelTrigger(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME_TRIGGER_A)
             WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME_TRIGGER_B)
@@ -196,12 +161,22 @@ class CompressionWorker @AssistedInject constructor(
     }
 
     override suspend fun doWork(): Result {
-        val settings = settingsRepository.settings.first()
+        var settings = settingsRepository.settings.first()
         val manual = inputData.getBoolean(KEY_MANUAL, false)
         val dryRun = inputData.getBoolean(KEY_DRY_RUN, false)
         val limit = inputData.getInt(KEY_LIMIT, 500)
         val includeFresh = inputData.getBoolean(KEY_INCLUDE_FRESH, false)
         val sharedUris = inputData.getStringArray(KEY_SHARED_URIS)
+        // Share-модалка передаёт свои качество и «удалить оригинал» —
+        // перекрывают сохранённые настройки только для share-прогона.
+        if (!sharedUris.isNullOrEmpty()) {
+            val quality = inputData.getInt(ShareReceiverActivity.KEY_SHARE_QUALITY, -1)
+            val deleteOriginal = inputData.getBoolean(ShareReceiverActivity.KEY_SHARE_DELETE_ORIGINAL, true)
+            if (quality in 70..95) {
+                settings = settings.copy(heicQuality = quality)
+            }
+            settings = settings.copy(keepOriginals = !deleteOriginal)
+        }
         // Имя текущего уникального воркера = текущее поколение триггера;
         // в inputData записано имя СЛЕДУЮЩЕГО (ping-pong A→B→A).
         val nextTrigger = inputData.getString(KEY_NEXT_TRIGGER)
@@ -235,11 +210,8 @@ class CompressionWorker @AssistedInject constructor(
         // Диагностика в logcat: видно каждое пробуждение воркера.
         android.util.Log.i(
             "CompressionWorker",
-            "doWork: manual=$manual dryRun=$dryRun includeFresh=$includeFresh enabled=${settings.enabled}",
+            "doWork: manual=$manual dryRun=$dryRun includeFresh=$includeFresh",
         )
-
-        // Периодический запуск требует включённый тумблер; ручной — всегда.
-        if (!manual && !settings.enabled) return@doWorkInternal Result.success()
 
         // Foreground service для OriginOS (тихое уведомление + прогресс).
         //
@@ -423,8 +395,8 @@ class CompressionWorker @AssistedInject constructor(
 
     /**
      * Share-режим: сжать ТОЛЬКО переданные URI (ACTION_SEND / SEND_MULTIPLE
-     * из галереи). Не зависит от settings.enabled — пользователь явно выбрал
-     * файлы. Метаданные и имя наследуются от исходника (как в основном цикле).
+     * из галереи). Пользователь явно выбрал файлы. Метаданные и имя
+     * наследуются от исходника (как в основном цикле).
      */
     private suspend fun doShareWork(
         settings: com.lxp.photocompressor.data.prefs.AppSettings,
@@ -581,7 +553,9 @@ class CompressionWorker @AssistedInject constructor(
         nextTrigger: String?,
     ) {
         runCatching {
-            if (settings.enabled && settings.compressImmediately) {
+            // Триггерный режим независим от главного тумблера: живёт,
+            // пока включён свой тумблер «Сжимать сразу после съёмки».
+            if (settings.compressImmediately) {
                 val name = nextTrigger ?: WORK_NAME_TRIGGER_B
                 android.util.Log.i("CompressionWorker", "reschedule trigger → $name")
                 enqueueTriggerNamed(applicationContext, name)

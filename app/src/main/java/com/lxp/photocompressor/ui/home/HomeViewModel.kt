@@ -11,6 +11,7 @@ import com.lxp.photocompressor.data.db.CompressionStat
 import com.lxp.photocompressor.data.db.CompressionStatDao
 import com.lxp.photocompressor.data.prefs.AppSettings
 import com.lxp.photocompressor.data.prefs.SettingsRepository
+import com.lxp.photocompressor.media.FolderStats
 import com.lxp.photocompressor.media.MediaStoreScanner
 import com.lxp.photocompressor.work.CompressionWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -47,6 +48,12 @@ class HomeViewModel @Inject constructor(
     private val _queueCount = MutableStateFlow(0)
     val queueCount: StateFlow<Int> = _queueCount.asStateFlow()
 
+    private val _folderStats = MutableStateFlow<FolderStats?>(null)
+    val folderStats: StateFlow<FolderStats?> = _folderStats.asStateFlow()
+
+    private val _statsLoading = MutableStateFlow(false)
+    val statsLoading: StateFlow<Boolean> = _statsLoading.asStateFlow()
+
     init {
         // Пересоздаём воркеры при старте (периодический + триггерный),
         // чтобы после перезапуска приложения/телефона настройки применялись.
@@ -72,6 +79,19 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /** Кнопка «Обновить статистику»: пересчёт таблицы по папке DCIM/Camera. */
+    fun refreshFolderStats() {
+        if (_statsLoading.value) return
+        _statsLoading.value = true
+        viewModelScope.launch {
+            try {
+                _folderStats.value = scanner.folderStats()
+            } finally {
+                _statsLoading.value = false
+            }
+        }
+    }
+
     private suspend fun refreshQueueIfNeeded(workInfos: List<WorkInfo>) {
         val finished = workInfos.any {
             it.state == WorkInfo.State.SUCCEEDED ||
@@ -85,13 +105,6 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun setEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsRepository.setEnabled(enabled)
-            rescheduleWorker()
-        }
-    }
-
     fun setCompressImmediately(value: Boolean) {
         viewModelScope.launch {
             settingsRepository.setCompressImmediately(value)
@@ -101,21 +114,15 @@ class HomeViewModel @Inject constructor(
 
     /**
      * Пересоздаёт воркеры с учётом текущих настроек:
-     *  - периодический (раз в сутки, старые фото) — при главном тумблере;
      *  - триггерный (OneTimeWork + системный content-триггер, свежие фото) —
      *    при тумблере «Сжимать сразу после съёмки».
+     * Периодического (деструктивного) режима больше нет.
      */
     private suspend fun rescheduleWorker() {
         val settings = settingsRepository.settings.first()
-        if (settings.enabled) {
-            CompressionWorker.enqueuePeriodic(application)
-            if (settings.compressImmediately) {
-                CompressionWorker.enqueueTrigger(application)
-            } else {
-                CompressionWorker.cancelTrigger(application)
-            }
+        if (settings.compressImmediately) {
+            CompressionWorker.enqueueTrigger(application)
         } else {
-            CompressionWorker.cancelPeriodic(application)
             CompressionWorker.cancelTrigger(application)
         }
     }

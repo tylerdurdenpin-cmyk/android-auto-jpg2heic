@@ -51,6 +51,12 @@ class MediaStoreScanner @Inject constructor(
         private const val CAMERA_PATH = "DCIM/Camera"
         private const val SCREENSHOT_NAME_HINT = "Screenshot"
         private const val SCREENSHOT_PATH = "Pictures/Screenshots"
+
+        /** Медиа-расширения для таблички по папке (txt/xmp/служебные не считаются). */
+        private val MEDIA_EXTENSIONS = setOf(
+            "jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "bmp", "dng", "raw", "cr2", "cr3", "nef", "arw", "orf", "rw2",
+            "mp4", "m4v", "3gp", "mov", "mkv", "webm", "avi",
+        )
     }
 
     /**
@@ -232,4 +238,50 @@ class MediaStoreScanner @Inject constructor(
         scanCandidates(settings, limit = 10_000).collect { count++ }
         count
     }
+
+    /**
+     * Статистика по всем медиафайлам в папке камеры (DCIM/Camera, все
+     * подпапки): общий размер и размер по каждому расширению.
+     * txt/xmp/служебные не считаются — только типовые медиа-расширения.
+     */
+    suspend fun folderStats(): FolderStats = withContext(Dispatchers.IO) {
+        val total = mutableMapOf<String, Long>()
+        var totalBytes = 0L
+        val collections = listOf(
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
+        )
+        for (collection in collections) {
+            val projection = arrayOf(
+                MediaStore.Files.FileColumns.DISPLAY_NAME,
+                MediaStore.Files.FileColumns.SIZE,
+            )
+            val selection = "${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ?"
+            context.contentResolver.query(
+                collection,
+                projection,
+                selection,
+                arrayOf("$CAMERA_PATH%"),
+                null,
+            )?.use { cursor ->
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameCol) ?: continue
+                    val size = cursor.getLong(sizeCol)
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    if (ext.isEmpty() || !MEDIA_EXTENSIONS.contains(ext)) continue
+                    total[ext] = (total[ext] ?: 0L) + size
+                    totalBytes += size
+                }
+            }
+        }
+        FolderStats(totalBytes = totalBytes, byExtension = total.toMap())
+    }
 }
+
+/** Итог по папке камеры: общий размер и по расширениям. */
+data class FolderStats(
+    val totalBytes: Long,
+    val byExtension: Map<String, Long>,
+)

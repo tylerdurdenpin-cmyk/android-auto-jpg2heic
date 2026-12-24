@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import androidx.work.WorkManager
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -17,6 +18,9 @@ class PhotoCompressorApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        // Миграция: отменить периодический воркер («Фоновое сжатие»),
+        // если он остался в очереди с прошлой версии.
+        WorkManager.getInstance(this).cancelUniqueWork("photo_compression_periodic")
     }
 
     override val workManagerConfiguration: Configuration

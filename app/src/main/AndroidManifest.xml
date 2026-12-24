@@ -36,7 +36,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- "Отправить" из галереи: сжать только выбранные фото -->
+        </activity>
+
+        <!-- "Отправить" из галереи: модалка поверх галереи.
+             Theme.NoDisplay не подходит: он требует finish() до onResume,
+             а диалог живёт дольше. Translucent — прозрачный фон, галерея видна. -->
+        <activity
+            android:name=".ShareReceiverActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

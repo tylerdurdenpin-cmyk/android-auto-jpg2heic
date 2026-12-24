@@ -1,6 +1,5 @@
 package com.lxp.photocompressor.ui
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -56,6 +55,8 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsState()
     val stats by viewModel.stats.collectAsState()
     val queueCount by viewModel.queueCount.collectAsState()
+    val folderStats by viewModel.folderStats.collectAsState()
+    val statsLoading by viewModel.statsLoading.collectAsState()
 
     var showConfirmDialog by remember { mutableStateOf(false) }
     var showDryRunDialog by remember { mutableStateOf(false) }
@@ -63,11 +64,6 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
     var hasAllFilesAccess by remember {
         mutableStateOf(Environment.isExternalStorageManager())
     }
-
-    // Разрешения
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { }
 
     // Проверка MANAGE_EXTERNAL_STORAGE (для удаления originals)
     val allFilesLauncher = rememberLauncherForActivityResult(
@@ -90,32 +86,9 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
             fontWeight = FontWeight.Bold,
         )
 
-        // Главный переключатель
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Фоновое сжатие JPEG → HEIC", style = MaterialTheme.typography.titleMedium)
-                Switch(
-                    checked = settings?.enabled ?: false,
-                    onCheckedChange = { enabled ->
-                        viewModel.setEnabled(enabled)
-                        if (enabled) {
-                            permissionLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.READ_MEDIA_IMAGES,
-                                    Manifest.permission.POST_NOTIFICATIONS,
-                                ),
-                            )
-                        }
-                    },
-                )
-            }
-        }
+        // Главный переключатель «Фоновое сжатие» удалён: деструктивный режим
+        // сжатия всего, что не сжато. Осталось: триггер «сразу после съёмки»
+        // (свой тумблер ниже) и точечное сжатие через «Отправить» из галереи.
 
         // Карточка статистики
         Card(modifier = Modifier.fillMaxWidth()) {
@@ -125,6 +98,45 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
                 Text("Всего сжато фото: ${stats?.totalPhotosCompressed ?: 0}")
                 Text("Сэкономлено: ${formatBytes(stats?.totalBytesSaved ?: 0)}")
                 Text("В очереди сейчас: $queueCount")
+            }
+        }
+
+        // Таблица по папке камеры DCIM/Camera: общий размер и по расширениям
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Папка камеры (DCIM/Camera)", style = MaterialTheme.typography.titleMedium)
+                    OutlinedButton(
+                        onClick = { viewModel.refreshFolderStats() },
+                        enabled = !statsLoading,
+                    ) {
+                        Text(if (statsLoading) "…" else "Обновить статистику")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                val fs = folderStats
+                if (fs == null) {
+                    Text(
+                        "Нажми «Обновить статистику», чтобы посчитать размер медиафайлов в папке камеры.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text("Всего медиа: ${formatBytes(fs.totalBytes)}")
+                    Spacer(Modifier.height(4.dp))
+                    fs.byExtension.entries
+                        .sortedByDescending { it.value }
+                        .forEach { (ext, bytes) ->
+                            Text(
+                                "$ext: ${formatBytes(bytes)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                }
             }
         }
 
